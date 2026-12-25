@@ -8,6 +8,20 @@ export const deliveryService = {
       .select('*')
       .eq('is_active', true)
       .order('district', { ascending: true })
+
+    if (!error && Array.isArray(data) && data.length > 0) {
+      return data
+    }
+
+    // Fallback to Edge Function when RLS blocks direct customer/guest reads on delivery_zones
+    const { data: fnData, error: fnError } = await supabase.functions.invoke(
+      'calculate-delivery',
+      { body: { action: 'list_zones' } }
+    )
+    if (!fnError && Array.isArray(fnData?.zones)) {
+      return fnData.zones
+    }
+
     if (error) throw error
     return data || []
   },

@@ -6,7 +6,7 @@ Deno.serve(async (req) => {
     return new Response('ok', { headers: corsHeaders })
   }
 
-  if (req.method !== 'POST') {
+  if (req.method !== 'POST' && req.method !== 'GET') {
     return jsonResponse({ error: 'Method not allowed.' }, 405)
   }
 
@@ -18,7 +18,23 @@ Deno.serve(async (req) => {
       return jsonResponse({ error: 'Server Supabase configuration missing.' }, 500)
     }
 
-    const body = await req.json()
+    const adminClient = createClient(supabaseUrl, serviceRoleKey)
+    const body = req.method === 'POST' ? await req.json().catch(() => ({})) : {}
+
+    if (req.method === 'GET' || body?.action === 'list_zones') {
+      const { data: activeZones, error: listError } = await adminClient
+        .from('delivery_zones')
+        .select('id, district, pincode, delivery_charge, min_order_amount, upi_allowed, cod_allowed, is_active')
+        .eq('is_active', true)
+        .order('district', { ascending: true })
+
+      if (listError) {
+        return jsonResponse({ error: listError.message }, 500)
+      }
+
+      return jsonResponse({ zones: activeZones ?? [] })
+    }
+
     const cleanState = String(body?.state ?? '').trim().toLowerCase()
     const district = String(body?.district ?? '').trim()
     const pincode = String(body?.pincode ?? '').trim()
@@ -46,7 +62,6 @@ Deno.serve(async (req) => {
       })
     }
 
-    const adminClient = createClient(supabaseUrl, serviceRoleKey)
     const { data: zones, error: zoneError } = await adminClient
       .from('delivery_zones')
       .select('*')
