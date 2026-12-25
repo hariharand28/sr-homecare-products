@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Link, Navigate, useNavigate } from 'react-router-dom'
+import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom'
 import {
   AlertCircle,
   CheckCircle2,
@@ -23,8 +23,14 @@ export default function Checkout() {
   const { user, profile, isAuthenticated, isAdmin, loading: authLoading } = useAuth()
   const { t, localize } = useTranslation()
   const navigate = useNavigate()
-  const items = useCartStore((state) => state.items)
+  const [searchParams] = useSearchParams()
+  const cartItems = useCartStore((state) => state.items)
+  const buyNowItem = useCartStore((state) => state.buyNowItem)
   const clearCart = useCartStore((state) => state.clearCart)
+  const clearBuyNowItem = useCartStore((state) => state.clearBuyNowItem)
+
+  const isBuyNow = searchParams.get('mode') === 'buynow' && Boolean(buyNowItem)
+  const items = isBuyNow ? [buyNowItem] : cartItems
 
   const subtotal = items.reduce(
     (sum, i) => sum + (Number(i.price) || 0) * (i.quantity || 0),
@@ -173,32 +179,50 @@ export default function Checkout() {
     setPaymentMessage('')
   }
 
-  const handleCheckDelivery = async (e) => {
-    e.preventDefault()
-    try {
-      setCheckingDelivery(true)
-      setPaymentMessage('')
-      setPaymentState('idle')
-      const res = await deliveryService.verifyDelivery({
-        district: form.district,
-        pincode: form.pincode,
+  useEffect(() => {
+    const cleanDistrict = form.district.trim()
+    const cleanPin = form.pincode.trim()
+    if (!cleanDistrict || !/^[0-9]{6}$/.test(cleanPin)) {
+      setDeliveryResult(null)
+      setCheckingDelivery(false)
+      return
+    }
+
+    let active = true
+    setCheckingDelivery(true)
+    deliveryService
+      .verifyDelivery({
+        district: cleanDistrict,
+        pincode: cleanPin,
         state: 'Tamil Nadu',
         subtotal,
       })
-      setDeliveryResult(res)
-      if (res.serviceable && !res.codAvailable) {
-        setPaymentMethod('upi')
-      }
-    } catch (err) {
-      setPaymentState('failed')
-      setPaymentMessage(err.message || 'Unable to verify delivery zone.')
-    } finally {
-      setCheckingDelivery(false)
-    }
-  }
+      .then((res) => {
+        if (!active) return
+        setDeliveryResult(res)
+        if (res.serviceable && !res.codAvailable) {
+          setPaymentMethod('upi')
+        }
+      })
+      .catch((err) => {
+        if (!active) return
+        setDeliveryResult({
+          serviceable: false,
+          reason: err.message || 'Unable to verify delivery zone.',
+        })
+      })
+      .finally(() => {
+        if (active) setCheckingDelivery(false)
+      })
 
-  const handlePlaceOrder = async () => {
-    if (!deliveryResult?.serviceable) return
+    return () => {
+      active = false
+    }
+  }, [form.district, form.pincode, subtotal])
+
+  const handlePlaceOrder = async (e) => {
+    e.preventDefault()
+    if (!deliveryResult?.serviceable || checkingDelivery) return
     try {
       setPaymentState('creating')
       setPaymentMessage('')
@@ -213,7 +237,11 @@ export default function Checkout() {
       })
 
       if (orderResponse.mode === 'cod') {
-        clearCart()
+        if (isBuyNow) {
+          clearBuyNowItem()
+        } else {
+          clearCart()
+        }
         setCompletedOrderNumber(orderResponse.orderNumber)
         setPaymentState('success')
         setPaymentMessage(
@@ -261,7 +289,11 @@ export default function Checkout() {
               razorpay_payment_id: rzpResponse.razorpay_payment_id,
               razorpay_signature: rzpResponse.razorpay_signature,
             })
-            clearCart()
+            if (isBuyNow) {
+              clearBuyNowItem()
+            } else {
+              clearCart()
+            }
             setCompletedOrderNumber(
               verified.orderNumber || orderResponse.orderNumber
             )
@@ -296,6 +328,7 @@ export default function Checkout() {
     paymentState === 'verifying'
 
   const canPlaceOrder =
+    !checkingDelivery &&
     deliveryResult?.serviceable &&
     deliveryResult?.meetsMinOrder !== false &&
     ((paymentMethod === 'upi' && deliveryResult.upiAvailable) ||
@@ -307,7 +340,7 @@ export default function Checkout() {
         {t.checkout.title}
       </h1>
 
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+      <form onSubmit={handlePlaceOrder} className="grid grid-cols-1 gap-6 lg:grid-cols-12">
         {/* Left: Address & Delivery */}
         <div className="space-y-6 lg:col-span-7">
           {savedAddresses.length > 0 && (
@@ -333,7 +366,7 @@ export default function Checkout() {
             </div>
           )}
 
-          <form onSubmit={handleCheckDelivery} className="card-surface p-6">
+          <div className="card-surface p-6">
             <h2 className="text-lg font-bold text-charcoal">
               {t.checkout.shippingAddress}
             </h2>
@@ -543,29 +576,38 @@ export default function Checkout() {
               </div>
             </div>
 
-            <button
-              type="submit"
-              disabled={checkingDelivery}
-              className="btn-secondary mt-5 w-full sm:w-auto"
-            >
-              {checkingDelivery
-                ? t.checkout.checkingDelivery
-                : t.checkout.checkDelivery}
-            </button>
-          </form>
+            {checkingDelivery && (
+              <div className="mt-4 flex items-center gap-2 rounded-lg bg-sandal-light/60 p-3 text-xs font-medium text-charcoal">
+                <Loader2 className="h-4 w-4 animate-spin text-orange" />
+                <span>{t.checkout.checkingDelivery}</span>
+              </div>
+            )}
+          </div>
 
-          {/* Delivery Verification Status & Payment Method */}
-          {deliveryResult && (
-            <div className="card-surface p-6">
-              <h2 className="text-lg font-bold text-charcoal">
-                {t.checkout.deliveryStatus}
-              </h2>
+          {/* Delivery Status & Payment Method */}
+          <div className="card-surface p-6">
+            <h2 className="text-lg font-bold text-charcoal">
+              {t.checkout.paymentMethod}
+            </h2>
 
-              {deliveryResult.serviceable ? (
+            {!form.district || !/^[0-9]{6}$/.test(form.pincode.trim()) ? (
+              <p className="mt-2 text-xs text-muted-brown">
+                Select your district and 6-digit PIN code above to calculate delivery and view payment options.
+              </p>
+            ) : checkingDelivery && !deliveryResult ? (
+              <div className="mt-3 flex items-center gap-2 text-xs text-muted-brown">
+                <Loader2 className="h-4 w-4 animate-spin text-orange" />
+                <span>{t.checkout.checkingDelivery}</span>
+              </div>
+            ) : deliveryResult ? (
+              deliveryResult.serviceable ? (
                 <div className="mt-3 space-y-4">
                   <div className="flex items-start gap-2 rounded-lg bg-emerald-50 p-3 text-sm text-emerald-800">
                     <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
-                    <span>{t.checkout.serviceable}</span>
+                    <span>
+                      {t.checkout.serviceable} · Delivery:{' '}
+                      <strong>{formatCurrency(deliveryResult.deliveryCharge)}</strong>
+                    </span>
                   </div>
 
                   {deliveryResult.meetsMinOrder === false && (
@@ -578,45 +620,40 @@ export default function Checkout() {
                     </div>
                   )}
 
-                  <div>
-                    <h3 className="mb-2 text-sm font-bold text-charcoal">
-                      {t.checkout.paymentMethod}
-                    </h3>
-                    <div className="space-y-2">
-                      {deliveryResult.upiAvailable && (
-                        <label className="flex cursor-pointer items-center gap-3 rounded-lg border border-sandal-dark p-3">
-                          <input
-                            type="radio"
-                            name="payment_method"
-                            checked={paymentMethod === 'upi'}
-                            onChange={() => setPaymentMethod('upi')}
-                            className="text-orange focus:ring-orange"
-                          />
-                          <span className="text-sm font-semibold text-charcoal">
-                            {t.checkout.upi} (GPAY / cards)
-                          </span>
-                        </label>
-                      )}
+                  <div className="space-y-2">
+                    {deliveryResult.upiAvailable && (
+                      <label className="flex cursor-pointer items-center gap-3 rounded-lg border border-sandal-dark p-3">
+                        <input
+                          type="radio"
+                          name="payment_method"
+                          checked={paymentMethod === 'upi'}
+                          onChange={() => setPaymentMethod('upi')}
+                          className="text-orange focus:ring-orange"
+                        />
+                        <span className="text-sm font-semibold text-charcoal">
+                          {t.checkout.upi} (GPAY / cards)
+                        </span>
+                      </label>
+                    )}
 
-                      {deliveryResult.codAvailable ? (
-                        <label className="flex cursor-pointer items-center gap-3 rounded-lg border border-sandal-dark p-3">
-                          <input
-                            type="radio"
-                            name="payment_method"
-                            checked={paymentMethod === 'cod'}
-                            onChange={() => setPaymentMethod('cod')}
-                            className="text-orange focus:ring-orange"
-                          />
-                          <span className="text-sm font-semibold text-charcoal">
-                            {t.checkout.cod}
-                          </span>
-                        </label>
-                      ) : (
-                        <p className="text-xs text-muted-brown">
-                          {t.checkout.codUnavailable}
-                        </p>
-                      )}
-                    </div>
+                    {deliveryResult.codAvailable ? (
+                      <label className="flex cursor-pointer items-center gap-3 rounded-lg border border-sandal-dark p-3">
+                        <input
+                          type="radio"
+                          name="payment_method"
+                          checked={paymentMethod === 'cod'}
+                          onChange={() => setPaymentMethod('cod')}
+                          className="text-orange focus:ring-orange"
+                        />
+                        <span className="text-sm font-semibold text-charcoal">
+                          {t.checkout.cod}
+                        </span>
+                      </label>
+                    ) : (
+                      <p className="text-xs text-muted-brown">
+                        {t.checkout.codUnavailable}
+                      </p>
+                    )}
                   </div>
                 </div>
               ) : (
@@ -624,17 +661,24 @@ export default function Checkout() {
                   <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
                   <span>{deliveryResult.reason || t.checkout.notServiceable}</span>
                 </div>
-              )}
-            </div>
-          )}
+              )
+            ) : null}
+          </div>
         </div>
 
         {/* Right: Order Summary */}
         <div className="lg:col-span-5">
           <div className="card-surface sticky top-24 p-6">
-            <h2 className="text-lg font-bold text-charcoal">
-              {t.checkout.orderSummary}
-            </h2>
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-lg font-bold text-charcoal">
+                {t.checkout.orderSummary}
+              </h2>
+              {isBuyNow && (
+                <span className="rounded-full bg-orange-light px-2.5 py-0.5 text-xs font-semibold text-orange">
+                  Express Buy Now
+                </span>
+              )}
+            </div>
 
             <div className="mt-4 divide-y divide-sandal">
               {items.map((item) => (
@@ -701,8 +745,7 @@ export default function Checkout() {
             )}
 
             <button
-              type="button"
-              onClick={handlePlaceOrder}
+              type="submit"
               disabled={!canPlaceOrder || isBusy}
               className="btn-primary mt-5 w-full py-3 text-base"
             >
@@ -727,7 +770,7 @@ export default function Checkout() {
             </button>
           </div>
         </div>
-      </div>
+      </form>
     </div>
   )
 }

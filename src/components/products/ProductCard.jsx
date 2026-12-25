@@ -1,6 +1,6 @@
 import { useState, useMemo } from 'react'
-import { Link } from 'react-router-dom'
-import { ShoppingBag, Check } from 'lucide-react'
+import { Link, useNavigate } from 'react-router-dom'
+import { ShoppingBag, Check, Zap } from 'lucide-react'
 import { AssetImage } from '../common/AssetImage'
 import { getProductImageUrl } from '../../lib/supabase'
 import { useCartStore } from '../../store/cartStore'
@@ -9,7 +9,9 @@ import { formatCurrency } from '../../utils/format'
 
 export function ProductCard({ product }) {
   const { t, localize } = useTranslation()
+  const navigate = useNavigate()
   const addItem = useCartStore((state) => state.addItem)
+  const setBuyNowItem = useCartStore((state) => state.setBuyNowItem)
   const [justAdded, setJustAdded] = useState(false)
   const [feedback, setFeedback] = useState('')
 
@@ -42,25 +44,24 @@ export function ProductCard({ product }) {
   const inStock = selectedVariant && (selectedVariant.stock ?? 0) > 0
   const canAddToCart = Boolean(selectedVariant && hasPrice && inStock)
 
+  const buildCartPayload = () => ({
+    productId: product.id,
+    productSlug: product.slug,
+    variantId: selectedVariant.id,
+    name_en: product.name_en,
+    name_ta: product.name_ta,
+    variantName: selectedVariant.variant_name_en || '',
+    variantName_ta: selectedVariant.variant_name_ta || '',
+    price: Number(selectedVariant.price),
+    stock: Number(selectedVariant.stock),
+    imagePath: product.primaryImage,
+    categoryName_en: product.category?.name_en || '',
+    categoryName_ta: product.category?.name_ta || '',
+  })
+
   const handleAddToCart = () => {
     if (!canAddToCart) return
-    const result = addItem(
-      {
-        productId: product.id,
-        productSlug: product.slug,
-        variantId: selectedVariant.id,
-        name_en: product.name_en,
-        name_ta: product.name_ta,
-        variantName: selectedVariant.variant_name_en || '',
-        variantName_ta: selectedVariant.variant_name_ta || '',
-        price: Number(selectedVariant.price),
-        stock: Number(selectedVariant.stock),
-        imagePath: product.primaryImage,
-        categoryName_en: product.category?.name_en || '',
-        categoryName_ta: product.category?.name_ta || '',
-      },
-      1
-    )
+    const result = addItem(buildCartPayload(), 1)
 
     if (result.ok) {
       setJustAdded(true)
@@ -69,6 +70,14 @@ export function ProductCard({ product }) {
     } else if (result.reason === 'max_stock') {
       setFeedback(t.shop.maxStockReached)
       setTimeout(() => setFeedback(''), 2200)
+    }
+  }
+
+  const handleBuyNow = () => {
+    if (!canAddToCart) return
+    const result = setBuyNowItem(buildCartPayload(), 1)
+    if (result.ok) {
+      navigate('/checkout?mode=buynow')
     }
   }
 
@@ -151,35 +160,48 @@ export function ProductCard({ product }) {
           <p className="mt-2 text-xs font-medium text-orange">{feedback}</p>
         )}
 
-        <div className="mt-auto pt-3.5 flex flex-col gap-2 sm:flex-row sm:items-center">
-          <button
-            type="button"
-            onClick={handleAddToCart}
-            disabled={!canAddToCart}
-            className="btn-primary w-full flex-1 px-3 py-2 text-xs sm:text-sm"
-          >
-            {justAdded ? (
-              <>
-                <Check className="h-4 w-4" />
-                <span>{t.shop.addedToCart}</span>
-              </>
-            ) : (
-              <>
-                <ShoppingBag className="h-4 w-4" />
-                <span>
-                  {!inStock
-                    ? t.shop.outOfStock
-                    : !hasPrice
-                    ? t.shop.unavailable
-                    : t.shop.addToCart}
-                </span>
-              </>
+        <div className="mt-auto pt-3.5 flex flex-col gap-2">
+          <div className="flex gap-2">
+            <button
+              type="button"
+              onClick={handleAddToCart}
+              disabled={!canAddToCart}
+              className="btn-secondary flex-1 px-2.5 py-2 text-xs"
+            >
+              {justAdded ? (
+                <>
+                  <Check className="h-3.5 w-3.5" />
+                  <span>{t.shop.addedToCart}</span>
+                </>
+              ) : (
+                <>
+                  <ShoppingBag className="h-3.5 w-3.5" />
+                  <span>
+                    {!inStock
+                      ? t.shop.outOfStock
+                      : !hasPrice
+                      ? t.shop.unavailable
+                      : t.shop.addToCart}
+                  </span>
+                </>
+              )}
+            </button>
+
+            {canAddToCart && (
+              <button
+                type="button"
+                onClick={handleBuyNow}
+                className="btn-primary flex-1 px-2.5 py-2 text-xs"
+              >
+                <Zap className="h-3.5 w-3.5" />
+                <span>Buy Now</span>
+              </button>
             )}
-          </button>
+          </div>
 
           <Link
             to={`/product/${product.slug}`}
-            className="btn-secondary w-full px-3 py-2 text-center text-xs sm:w-auto sm:text-sm"
+            className="text-center text-xs font-medium text-muted-brown hover:text-charcoal hover:underline"
           >
             {t.shop.viewProduct}
           </Link>

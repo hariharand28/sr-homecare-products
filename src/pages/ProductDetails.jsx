@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
-import { Link, useParams } from 'react-router-dom'
-import { ArrowLeft, Minus, Plus, ShoppingBag, Check, Package } from 'lucide-react'
+import { Link, useNavigate, useParams } from 'react-router-dom'
+import { ArrowLeft, Minus, Plus, ShoppingBag, Check, Package, Zap } from 'lucide-react'
 import { AssetImage } from '../components/common/AssetImage'
 import { LoadingSpinner } from '../components/common/LoadingSpinner'
 import { EmptyState } from '../components/common/EmptyState'
@@ -13,8 +13,10 @@ import { formatCurrency } from '../utils/format'
 
 export default function ProductDetails() {
   const { slug } = useParams()
+  const navigate = useNavigate()
   const { t, localize } = useTranslation()
   const addItem = useCartStore((state) => state.addItem)
+  const setBuyNowItem = useCartStore((state) => state.setBuyNowItem)
 
   const [product, setProduct] = useState(null)
   const [related, setRelated] = useState([])
@@ -112,25 +114,24 @@ export default function ProductDetails() {
     setFeedback('')
   }
 
+  const buildCartPayload = () => ({
+    productId: product.id,
+    productSlug: product.slug,
+    variantId: selectedVariant.id,
+    name_en: product.name_en,
+    name_ta: product.name_ta,
+    variantName: selectedVariant.variant_name_en || '',
+    variantName_ta: selectedVariant.variant_name_ta || '',
+    price: Number(selectedVariant.price),
+    stock: maxStock,
+    imagePath: product.primaryImage,
+    categoryName_en: product.category?.name_en || '',
+    categoryName_ta: product.category?.name_ta || '',
+  })
+
   const handleAddToCart = () => {
     if (!canAdd) return
-    const result = addItem(
-      {
-        productId: product.id,
-        productSlug: product.slug,
-        variantId: selectedVariant.id,
-        name_en: product.name_en,
-        name_ta: product.name_ta,
-        variantName: selectedVariant.variant_name_en || '',
-        variantName_ta: selectedVariant.variant_name_ta || '',
-        price: Number(selectedVariant.price),
-        stock: maxStock,
-        imagePath: product.primaryImage,
-        categoryName_en: product.category?.name_en || '',
-        categoryName_ta: product.category?.name_ta || '',
-      },
-      quantity
-    )
+    const result = addItem(buildCartPayload(), quantity)
 
     if (result.ok) {
       setJustAdded(true)
@@ -138,6 +139,14 @@ export default function ProductDetails() {
       setTimeout(() => setJustAdded(false), 1800)
     } else if (result.reason === 'max_stock') {
       setFeedback(t.shop.maxStockReached)
+    }
+  }
+
+  const handleBuyNow = () => {
+    if (!canAdd) return
+    const result = setBuyNowItem(buildCartPayload(), quantity)
+    if (result.ok) {
+      navigate('/checkout?mode=buynow')
     }
   }
 
@@ -297,7 +306,7 @@ export default function ProductDetails() {
               type="button"
               onClick={handleAddToCart}
               disabled={!canAdd}
-              className="btn-primary flex-1 py-3 text-base"
+              className="btn-secondary flex-1 py-3 text-base"
             >
               {justAdded ? (
                 <>
@@ -316,6 +325,16 @@ export default function ProductDetails() {
                   </span>
                 </>
               )}
+            </button>
+
+            <button
+              type="button"
+              onClick={handleBuyNow}
+              disabled={!canAdd}
+              className="btn-primary flex-1 py-3 text-base"
+            >
+              <Zap className="h-5 w-5" />
+              <span>Buy Now</span>
             </button>
           </div>
 

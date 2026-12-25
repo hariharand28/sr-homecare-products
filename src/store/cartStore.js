@@ -5,6 +5,24 @@ export const useCartStore = create(
   persist(
     (set, get) => ({
       items: [],
+      buyNowItem: null,
+
+      setBuyNowItem: (item, quantity = 1) => {
+        if (!item?.variantId) return { ok: false, reason: 'invalid_variant' }
+        const maxStock = typeof item.stock === 'number' ? item.stock : 0
+        if (maxStock <= 0) return { ok: false, reason: 'out_of_stock' }
+
+        const clampedQty = Math.min(Math.max(1, quantity), maxStock)
+        set({
+          buyNowItem: {
+            ...item,
+            quantity: clampedQty,
+          },
+        })
+        return { ok: true, quantity: clampedQty }
+      },
+
+      clearBuyNowItem: () => set({ buyNowItem: null }),
 
       addItem: (item, quantity = 1) => {
         if (!item?.variantId) return { ok: false, reason: 'invalid_variant' }
