@@ -80,7 +80,8 @@ Deno.serve(async (req) => {
 
     const now = new Date().toISOString()
 
-    await adminClient
+    // Atomic transition: only proceed to decrement stock if this call wins the transition to 'captured'
+    const { data: claimedPayment, error: claimErr } = await adminClient
       .from('payments')
       .update({
         status: 'captured',
@@ -88,6 +89,21 @@ Deno.serve(async (req) => {
         updated_at: now,
       })
       .eq('id', payment.id)
+      .neq('status', 'captured')
+      .select('id')
+      .maybeSingle()
+
+    if (claimErr) {
+      return jsonResponse({ error: claimErr.message }, 500)
+    }
+
+    if (!claimedPayment) {
+      return jsonResponse({
+        ok: true,
+        alreadyVerified: true,
+        orderNumber: order.order_number,
+      })
+    }
 
     await adminClient
       .from('orders')

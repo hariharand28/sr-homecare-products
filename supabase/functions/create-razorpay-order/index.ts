@@ -1,5 +1,5 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
-import { corsHeaders, jsonResponse } from '../_shared/razorpay.ts'
+import { corsHeaders, jsonResponse, matchDeliveryZone } from '../_shared/razorpay.ts'
 
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') {
@@ -47,14 +47,36 @@ Deno.serve(async (req) => {
 
     const district = String(address.district ?? '').trim()
     const pincode = String(address.pincode ?? '').trim()
+    const phoneDigits = String(address.phone ?? '').replace(/\D/g, '')
     if (!district || !pincode || !address.full_name || !address.phone || !address.address_line_1) {
       return jsonResponse({ error: 'Incomplete delivery address.' }, 400)
     }
+    if (!/^[0-9]{6}$/.test(pincode)) {
+      return jsonResponse({ error: 'PIN code must be a valid 6-digit number.' }, 400)
+    }
+    if (phoneDigits.length < 10) {
+      return jsonResponse({ error: 'Please provide a valid 10-digit phone number.' }, 400)
+    }
+
+    // Aggregate duplicate variantId entries so stock validation cannot be bypassed
+    const aggregatedMap = new Map<string, number>()
+    for (const rawItem of items) {
+      const variantId = String(rawItem?.variantId ?? '').trim()
+      const qty = Number(rawItem?.quantity)
+      if (!variantId || !Number.isInteger(qty) || qty < 1) {
+        return jsonResponse({ error: 'Invalid item quantity.' }, 400)
+      }
+      aggregatedMap.set(variantId, (aggregatedMap.get(variantId) ?? 0) + qty)
+    }
+    const normalizedItems = Array.from(aggregatedMap.entries()).map(([variantId, quantity]) => ({
+      variantId,
+      quantity,
+    }))
 
     const adminClient = createClient(supabaseUrl, serviceRoleKey)
 
     // 2. Validate variants, prices, and stock from trusted database records
-    const variantIds = items.map((i: { variantId: string }) => i.variantId).filter(Boolean)
+    const variantIds = normalizedItems.map((i) => i.variantId)
     const { data: dbVariants, error: varError } = await adminClient
       .from('product_variants')
       .select(`
@@ -91,11 +113,8 @@ Deno.serve(async (req) => {
       current_stock: number
     }> = []
 
-    for (const reqItem of items) {
-      const qty = Number(reqItem.quantity)
-      if (!Number.isInteger(qty) || qty < 1) {
-        return jsonResponse({ error: 'Invalid item quantity.' }, 400)
-      }
+    for (const reqItem of normalizedItems) {
+      const qty = reqItem.quantity
       const dbVar = (dbVariants ?? []).find((v) => v.id === reqItem.variantId)
       if (!dbVar || !dbVar.is_active || !dbVar.products?.is_active) {
         return jsonResponse({ error: 'One or more products are unavailable.' }, 400)
@@ -137,14 +156,7 @@ Deno.serve(async (req) => {
     }
 
     const cleanDistrict = district.toLowerCase()
-    const matchedZone =
-      (zones ?? []).find((z) => z.pincode && z.pincode.trim() === pincode) ||
-      (zones ?? []).find(
-        (z) => !z.pincode && z.district && z.district.trim().toLowerCase() === cleanDistrict
-      ) ||
-      (zones ?? []).find(
-        (z) => z.district && z.district.trim().toLowerCase() === cleanDistrict
-      )
+    const matchedZone = matchDeliveryZone(zones ?? [], district, pincode)
 
     if (!matchedZone) {
       return jsonResponse({ error: 'Delivery is not available for this location.' }, 400)

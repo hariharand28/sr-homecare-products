@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { ImageOff } from 'lucide-react'
 import { PRODUCT_PLACEHOLDER_PATH } from '../../lib/supabase'
 
@@ -17,11 +17,10 @@ export function AssetImage({
   const [status, setStatus] = useState('loading')
   const [activeSrc, setActiveSrc] = useState(src || fallbackSrc)
 
-  // Reset if src prop changes
-  if (src && activeSrc !== src && status !== 'failed_both') {
-    setActiveSrc(src)
+  useEffect(() => {
+    setActiveSrc(src || fallbackSrc)
     setStatus('loading')
-  }
+  }, [src, fallbackSrc])
 
   const handleError = () => {
     if (activeSrc !== fallbackSrc && fallbackSrc) {

@@ -15,6 +15,7 @@ import { EmptyState } from '../components/common/EmptyState'
 import { getProductImageUrl } from '../lib/supabase'
 import { deliveryService } from '../services/deliveryService'
 import { useCartStore } from '../store/cartStore'
+import { useDeliveryZones } from '../hooks/useDeliveryZones'
 import { useTranslation } from '../hooks/useTranslation'
 import { formatCurrency } from '../utils/format'
 
@@ -32,9 +33,12 @@ export default function Cart() {
 
   const [deliveryDistrict, setDeliveryDistrict] = useState('')
   const [deliveryPin, setDeliveryPin] = useState('')
+  const [customPinMode, setCustomPinMode] = useState(false)
   const [checkingDelivery, setCheckingDelivery] = useState(false)
   const [deliveryCheck, setDeliveryCheck] = useState(null)
   const [deliveryError, setDeliveryError] = useState('')
+  const { districts, getDistrictInfo } = useDeliveryZones()
+  const { pincodes: districtPincodes, allowsAnyPincode } = getDistrictInfo(deliveryDistrict)
 
   const handleCheckDelivery = async (e) => {
     e.preventDefault()
@@ -202,29 +206,85 @@ export default function Cart() {
               </div>
               <form onSubmit={handleCheckDelivery} className="mt-2.5 space-y-2">
                 <div className="grid grid-cols-2 gap-2">
-                  <input
-                    type="text"
-                    required
-                    placeholder="District (e.g. Kanchipuram)"
-                    value={deliveryDistrict}
-                    onChange={(e) => {
-                      setDeliveryDistrict(e.target.value)
-                      setDeliveryCheck(null)
-                    }}
-                    className="input-field py-1.5 text-xs"
-                  />
-                  <input
-                    type="text"
-                    required
-                    pattern="[0-9]{6}"
-                    placeholder="6-digit PIN"
-                    value={deliveryPin}
-                    onChange={(e) => {
-                      setDeliveryPin(e.target.value)
-                      setDeliveryCheck(null)
-                    }}
-                    className="input-field py-1.5 text-xs"
-                  />
+                  {districts.length > 0 ? (
+                    <select
+                      required
+                      value={deliveryDistrict}
+                      onChange={(e) => {
+                        const nextDistrict = e.target.value
+                        const info = getDistrictInfo(nextDistrict)
+                        const autoPin =
+                          info.pincodes.length === 1 && !info.allowsAnyPincode
+                            ? info.pincodes[0]
+                            : ''
+                        setDeliveryDistrict(nextDistrict)
+                        setDeliveryPin(autoPin)
+                        setCustomPinMode(false)
+                        setDeliveryCheck(null)
+                      }}
+                      className="input-field py-1.5 text-xs"
+                    >
+                      <option value="">Select District</option>
+                      {districts.map((d) => (
+                        <option key={d} value={d}>
+                          {d}
+                        </option>
+                      ))}
+                    </select>
+                  ) : (
+                    <input
+                      type="text"
+                      required
+                      placeholder="District (e.g. Kanchipuram)"
+                      value={deliveryDistrict}
+                      onChange={(e) => {
+                        setDeliveryDistrict(e.target.value)
+                        setDeliveryCheck(null)
+                      }}
+                      className="input-field py-1.5 text-xs"
+                    />
+                  )}
+
+                  {districtPincodes.length > 0 && !customPinMode ? (
+                    <select
+                      required
+                      value={deliveryPin}
+                      onChange={(e) => {
+                        const val = e.target.value
+                        if (val === '__custom__') {
+                          setCustomPinMode(true)
+                          setDeliveryPin('')
+                        } else {
+                          setDeliveryPin(val)
+                        }
+                        setDeliveryCheck(null)
+                      }}
+                      className="input-field py-1.5 text-xs"
+                    >
+                      <option value="">Select PIN</option>
+                      {districtPincodes.map((pin) => (
+                        <option key={pin} value={pin}>
+                          {pin}
+                        </option>
+                      ))}
+                      {allowsAnyPincode && (
+                        <option value="__custom__">Other PIN...</option>
+                      )}
+                    </select>
+                  ) : (
+                    <input
+                      type="text"
+                      required
+                      pattern="[0-9]{6}"
+                      placeholder="6-digit PIN"
+                      value={deliveryPin}
+                      onChange={(e) => {
+                        setDeliveryPin(e.target.value)
+                        setDeliveryCheck(null)
+                      }}
+                      className="input-field py-1.5 text-xs"
+                    />
+                  )}
                 </div>
                 <button
                   type="submit"

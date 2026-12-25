@@ -1,5 +1,5 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
-import { corsHeaders, jsonResponse } from '../_shared/razorpay.ts'
+import { corsHeaders, jsonResponse, matchDeliveryZone } from '../_shared/razorpay.ts'
 
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') {
@@ -57,14 +57,7 @@ Deno.serve(async (req) => {
     }
 
     const cleanDistrict = district.toLowerCase()
-    const matchedZone =
-      (zones ?? []).find((z) => z.pincode && z.pincode.trim() === pincode) ||
-      (zones ?? []).find(
-        (z) => !z.pincode && z.district && z.district.trim().toLowerCase() === cleanDistrict
-      ) ||
-      (zones ?? []).find(
-        (z) => z.district && z.district.trim().toLowerCase() === cleanDistrict
-      )
+    const matchedZone = matchDeliveryZone(zones ?? [], district, pincode)
 
     if (!matchedZone) {
       return jsonResponse({

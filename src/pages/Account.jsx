@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
-import { Link } from 'react-router-dom'
-import { MapPin, Package, LogOut, ShieldCheck, CheckCircle2 } from 'lucide-react'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
+import { MapPin, Package, LogOut, ShieldCheck, CheckCircle2, AlertCircle } from 'lucide-react'
 import { useAuth } from '../hooks/useAuth'
 import { useTranslation } from '../hooks/useTranslation'
 import { authService } from '../services/authService'
@@ -8,6 +8,12 @@ import { authService } from '../services/authService'
 export default function Account() {
   const { user, profile, isAdmin, signOut, refreshProfile } = useAuth()
   const { t } = useTranslation()
+  const location = useLocation()
+  const navigate = useNavigate()
+  const requirePhone = Boolean(
+    location.state?.requirePhone || (profile && !String(profile.phone || '').trim())
+  )
+  const redirectAfterSave = location.state?.from || ''
 
   const [fullName, setFullName] = useState('')
   const [phone, setPhone] = useState('')
@@ -36,6 +42,9 @@ export default function Account() {
       })
       await refreshProfile()
       setSavedMsg(t.account.profileSaved)
+      if (redirectAfterSave && phone.trim()) {
+        navigate(redirectAfterSave, { replace: true })
+      }
     } catch (err) {
       setError(err.message || 'Failed to update profile.')
     } finally {
@@ -63,6 +72,14 @@ export default function Account() {
         {/* Profile Form */}
         <div className="card-surface p-6 lg:col-span-7">
           <h2 className="text-lg font-bold text-charcoal">{t.account.profile}</h2>
+          {requirePhone && !isAdmin && (
+            <div className="mt-3 flex items-start gap-2 rounded-lg border border-orange/40 bg-orange-light/50 p-3 text-xs text-charcoal">
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-orange" />
+              <span>
+                Please save your mobile number to complete your profile before continuing.
+              </span>
+            </div>
+          )}
           <form onSubmit={handleSave} className="mt-4 space-y-4">
             <div>
               <label className="mb-1 block text-sm font-medium text-charcoal">
@@ -99,6 +116,7 @@ export default function Account() {
                 onChange={(e) => setPhone(e.target.value)}
                 placeholder="10-digit mobile number"
                 pattern="[0-9+\-\s]{10,15}"
+                required
                 className="input-field"
               />
             </div>

@@ -5,7 +5,7 @@ import { useTranslation } from '../../hooks/useTranslation'
 import { LoadingSpinner } from './LoadingSpinner'
 
 export function ProtectedRoute({ children, requireAdmin = false }) {
-  const { isAuthenticated, isAdmin, loading } = useAuth()
+  const { isAuthenticated, isAdmin, profile, loading } = useAuth()
   const { t } = useTranslation()
   const location = useLocation()
 
@@ -15,6 +15,22 @@ export function ProtectedRoute({ children, requireAdmin = false }) {
 
   if (!isAuthenticated) {
     return <Navigate to="/login" state={{ from: location.pathname }} replace />
+  }
+
+  if (
+    !requireAdmin &&
+    !isAdmin &&
+    profile &&
+    !String(profile.phone || '').trim() &&
+    location.pathname !== '/account'
+  ) {
+    return (
+      <Navigate
+        to="/account"
+        state={{ requirePhone: true, from: location.pathname }}
+        replace
+      />
+    )
   }
 
   if (requireAdmin && !isAdmin) {

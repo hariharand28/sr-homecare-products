@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link, Navigate, useNavigate } from 'react-router-dom'
 import {
   AlertCircle,
   CheckCircle2,
@@ -9,6 +9,7 @@ import {
   Loader2,
 } from 'lucide-react'
 import { useAuth } from '../hooks/useAuth'
+import { useDeliveryZones } from '../hooks/useDeliveryZones'
 import { useCartStore } from '../store/cartStore'
 import { useTranslation } from '../hooks/useTranslation'
 import { authService } from '../services/authService'
@@ -19,7 +20,7 @@ import { EmptyState } from '../components/common/EmptyState'
 import { formatCurrency } from '../utils/format'
 
 export default function Checkout() {
-  const { user, profile, isAuthenticated } = useAuth()
+  const { user, profile, isAuthenticated, isAdmin, loading: authLoading } = useAuth()
   const { t, localize } = useTranslation()
   const navigate = useNavigate()
   const items = useCartStore((state) => state.items)
@@ -46,6 +47,9 @@ export default function Checkout() {
   const [deliveryResult, setDeliveryResult] = useState(null)
   const [checkingDelivery, setCheckingDelivery] = useState(false)
   const [paymentMethod, setPaymentMethod] = useState('upi')
+  const { districts, getDistrictInfo } = useDeliveryZones()
+  const { pincodes: districtPincodes, allowsAnyPincode } = getDistrictInfo(form.district)
+  const [customPinMode, setCustomPinMode] = useState(false)
 
   // Checkout payment lifecycle state: idle | creating | modal_open | verifying | success | failed | cancelled
   const [paymentState, setPaymentState] = useState('idle')
@@ -79,7 +83,7 @@ export default function Checkout() {
           })
         }
       })
-      .catch(() => {})
+      .catch(() => { })
   }, [user, profile])
 
   if (paymentState === 'success' && completedOrderNumber) {
@@ -112,6 +116,10 @@ export default function Checkout() {
         </div>
       </div>
     )
+  }
+
+  if (!authLoading && isAuthenticated && !isAdmin && profile && !String(profile.phone || '').trim()) {
+    return <Navigate to="/account" state={{ requirePhone: true, from: '/checkout' }} replace />
   }
 
   if (items.length === 0) {
@@ -214,7 +222,7 @@ export default function Checkout() {
         return
       }
 
-      // Razorpay Standard Checkout (Test Mode)
+      // Razorpay Standard Checkout
       const Razorpay = await loadRazorpayCheckout()
       setPaymentState('modal_open')
 
@@ -413,34 +421,114 @@ export default function Checkout() {
                 <label className="mb-1 block text-sm font-medium text-charcoal">
                   {t.checkout.district}
                 </label>
-                <input
-                  type="text"
-                  required
-                  value={form.district}
-                  onChange={(e) => {
-                    setForm({ ...form, district: e.target.value })
-                    setDeliveryResult(null)
-                  }}
-                  placeholder="e.g. Kanchipuram"
-                  className="input-field"
-                />
+                {districts.length > 0 ? (
+                  <select
+                    required
+                    value={form.district}
+                    onChange={(e) => {
+                      const nextDistrict = e.target.value
+                      const info = getDistrictInfo(nextDistrict)
+                      const autoPin =
+                        info.pincodes.length === 1 && !info.allowsAnyPincode
+                          ? info.pincodes[0]
+                          : ''
+                      setForm({ ...form, district: nextDistrict, pincode: autoPin })
+                      setCustomPinMode(false)
+                      setDeliveryResult(null)
+                    }}
+                    className="input-field"
+                  >
+                    <option value="">Select District</option>
+                    {form.district &&
+                      !districts.some(
+                        (d) => d.toLowerCase() === form.district.trim().toLowerCase()
+                      ) && <option value={form.district}>{form.district}</option>}
+                    {districts.map((d) => (
+                      <option key={d} value={d}>
+                        {d}
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <input
+                    type="text"
+                    required
+                    value={form.district}
+                    onChange={(e) => {
+                      setForm({ ...form, district: e.target.value })
+                      setDeliveryResult(null)
+                    }}
+                    placeholder="e.g. Kanchipuram"
+                    className="input-field"
+                  />
+                )}
               </div>
               <div>
                 <label className="mb-1 block text-sm font-medium text-charcoal">
                   {t.checkout.pincode}
                 </label>
-                <input
-                  type="text"
-                  required
-                  pattern="[0-9]{6}"
-                  value={form.pincode}
-                  onChange={(e) => {
-                    setForm({ ...form, pincode: e.target.value })
-                    setDeliveryResult(null)
-                  }}
-                  placeholder="6-digit PIN"
-                  className="input-field"
-                />
+                {districtPincodes.length > 0 && !customPinMode ? (
+                  <select
+                    required
+                    value={form.pincode}
+                    onChange={(e) => {
+                      const val = e.target.value
+                      if (val === '__custom__') {
+                        setCustomPinMode(true)
+                        setForm({ ...form, pincode: '' })
+                      } else {
+                        setForm({ ...form, pincode: val })
+                      }
+                      setDeliveryResult(null)
+                    }}
+                    className="input-field"
+                  >
+                    <option value="">Select PIN Code</option>
+                    {form.pincode &&
+                      !districtPincodes.includes(form.pincode) && (
+                        <option value={form.pincode}>{form.pincode}</option>
+                      )}
+                    {districtPincodes.map((pin) => (
+                      <option key={pin} value={pin}>
+                        {pin}
+                      </option>
+                    ))}
+                    {allowsAnyPincode && (
+                      <option value="__custom__">Other PIN in {form.district}...</option>
+                    )}
+                  </select>
+                ) : (
+                  <div className="space-y-1">
+                    <input
+                      type="text"
+                      required
+                      pattern="[0-9]{6}"
+                      value={form.pincode}
+                      onChange={(e) => {
+                        setForm({ ...form, pincode: e.target.value })
+                        setDeliveryResult(null)
+                      }}
+                      placeholder={
+                        form.district && allowsAnyPincode
+                          ? `6-digit PIN in ${form.district}`
+                          : '6-digit PIN'
+                      }
+                      className="input-field"
+                    />
+                    {customPinMode && districtPincodes.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setCustomPinMode(false)
+                          setForm({ ...form, pincode: '' })
+                        }}
+                        className="text-xs font-medium text-orange hover:underline"
+                      >
+                        Choose from listed PIN codes
+                      </button>
+                    )}
+                  </div>
+                )}
               </div>
               <div>
                 <label className="mb-1 block text-sm font-medium text-charcoal">
@@ -505,7 +593,7 @@ export default function Checkout() {
                             className="text-orange focus:ring-orange"
                           />
                           <span className="text-sm font-semibold text-charcoal">
-                            {t.checkout.upi} (Razorpay Test Mode)
+                            {t.checkout.upi} (GPAY / cards)
                           </span>
                         </label>
                       )}

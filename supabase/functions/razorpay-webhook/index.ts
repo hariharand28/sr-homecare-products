@@ -54,12 +54,8 @@ Deno.serve(async (req) => {
     const now = new Date().toISOString()
 
     if (eventType === 'payment.captured' || eventType === 'order.paid') {
-      // Idempotency: skip if already captured
-      if (payment.status === 'captured') {
-        return jsonResponse({ ok: true, duplicate: true })
-      }
-
-      await adminClient
+      // Atomic idempotency guard: only decrement stock if this webhook wins the transition to 'captured'
+      const { data: claimedPayment, error: claimErr } = await adminClient
         .from('payments')
         .update({
           status: 'captured',
@@ -67,6 +63,17 @@ Deno.serve(async (req) => {
           updated_at: now,
         })
         .eq('id', payment.id)
+        .neq('status', 'captured')
+        .select('id')
+        .maybeSingle()
+
+      if (claimErr) {
+        return jsonResponse({ error: claimErr.message }, 500)
+      }
+
+      if (!claimedPayment) {
+        return jsonResponse({ ok: true, duplicate: true })
+      }
 
       await adminClient
         .from('orders')

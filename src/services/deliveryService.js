@@ -64,12 +64,18 @@ export const deliveryService = {
     if (zoneError) throw zoneError
 
     const matchedZone =
-      (zones || []).find((z) => z.pincode && z.pincode.trim() === cleanPin) ||
       (zones || []).find(
-        (z) => !z.pincode && z.district && z.district.trim().toLowerCase() === cleanDistrict
+        (z) =>
+          z.district &&
+          z.district.trim().toLowerCase() === cleanDistrict &&
+          z.pincode &&
+          z.pincode.trim() === cleanPin
       ) ||
       (zones || []).find(
-        (z) => z.district && z.district.trim().toLowerCase() === cleanDistrict
+        (z) =>
+          z.district &&
+          z.district.trim().toLowerCase() === cleanDistrict &&
+          (!z.pincode || !z.pincode.trim())
       )
 
     if (!matchedZone) {
